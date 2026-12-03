@@ -7,6 +7,7 @@ import com.example.demo.reservation.SeatOccupancy;
 import com.example.demo.reservation.TimeSlot;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -30,6 +31,14 @@ public class SeatService {
     }
 
     public record SeatWithStatus(Seat seat, SeatStatus status) {}
+
+    /** 서버의 현재 시각을 기준으로 관리자용 전체 좌석 현황을 조회한다. */
+    @Transactional(readOnly = true)
+    public List<SeatWithStatus> getCurrentSeatStatus() {
+        return seats.findCurrentStatus(LocalDateTime.now(clock)).stream()
+                .map(row -> new SeatWithStatus(row.seat(), row.status()))
+                .toList();
+    }
 
     /** 좌석 현황과 함께, 화면이 예약 가능 범위를 안내할 수 있도록 적용 정책을 돌려준다. */
     public record SeatStatusResult(TimeSlot slot, LocalDate today, ReservationPolicy policy,

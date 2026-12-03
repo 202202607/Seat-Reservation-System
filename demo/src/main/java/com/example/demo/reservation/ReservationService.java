@@ -34,17 +34,19 @@ public class ReservationService {
     }
 
     /**
-     * 정책 검사 → 회원 잠금 → 본인 중복 검사 → 좌석 잠금 → 좌석 중복 검사 → 저장 순서로 처리한다.
+     * 정책 검사 → 회원 잠금 → 이용 제한 검사 → 본인 중복 검사 → 좌석 잠금 → 좌석 중복 검사 → 저장 순서로 처리한다.
      * 잠금 순서(회원 → 좌석)를 항상 같게 유지해 교착 상태를 피한다.
      */
     @Transactional
     public ReservationResult createReservation(long userId, long seatId, TimeSlot slot) {
-        // TODO(US-11): 이용 제한(Restriction) 중인 학생은 여기서 거부한다.
         ReservationPolicy policy = policies.getPolicy(slot.date());
         policy.validate(slot, LocalDateTime.now(clock));
 
         if (!reservations.lockMember(userId)) {
             throw new BusinessException(HttpStatus.UNAUTHORIZED, "회원 정보를 찾을 수 없습니다. 다시 로그인해 주세요.");
+        }
+        if (reservations.isReservationRestricted(userId, LocalDateTime.now(clock))) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "도서관 이용 제한 기간에는 새 좌석을 예약할 수 없습니다.");
         }
         if (reservations.existsUserOverlap(userId, slot)) {
             throw BusinessException.conflict("해당 시간대에 이미 예약한 좌석이 있습니다.");

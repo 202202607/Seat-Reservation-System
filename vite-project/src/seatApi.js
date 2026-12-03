@@ -15,6 +15,10 @@ export function fetchSeatStatus({ floor, date, start, end }, signal) {
   return apiFetch(`/api/seats?${params}`, { signal }).then(readJson);
 }
 
+export function fetchCurrentSeatStatus(signal) {
+  return apiFetch('/api/seats/current', { signal, cache: 'no-store' }).then(readJson);
+}
+
 /** POST /api/reservations → { message, reservation } */
 export function createReservation({ seatId, date, start, end }) {
   return apiFetch('/api/reservations', {

@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import './SeatReservation.css';
-import { getAuth } from './auth';
-import { createReservation, fetchSeatStatus, subscribeSeatChanges } from './seatApi';
+import CheckInQrScanner from './CheckInQrScanner';
+import { apiFetch, getAuth } from './auth';
+import { createReservation, fetchSeatStatus, readJson, subscribeSeatChanges } from './seatApi';
 
 const FLOORS = [1, 2, 3];
 
@@ -44,8 +46,216 @@ function displayDate(value) {
   return `${year}.${month}.${day}`;
 }
 
+const MAX_TIMEOUT_MS = 2_147_483_647;
+const checkInTimeFormat = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+function makeCheckInUrl(reservation, token) {
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.searchParams.set('check_in', String(reservation.id));
+  if (reservation.floor != null) url.searchParams.set('floor', String(reservation.floor));
+  if (reservation.seat_number != null) url.searchParams.set('seat', String(reservation.seat_number));
+  url.hash = new URLSearchParams({ token }).toString();
+  return url.toString();
+}
+
+function removeCheckInLink() {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('check_in')) return;
+  for (const name of ['check_in', 'floor', 'seat']) url.searchParams.delete(name);
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  if (fragment.has('token')) {
+    fragment.delete('token');
+    url.hash = fragment.toString();
+  }
+  window.history.replaceState(window.history.state, '', url);
+}
+
+function CheckInDialog({ reminder, onDismiss, onOpenScanner }) {
+  const dialogRef = useRef(null);
+  const issueRequest = useRef(null);
+  const [qr, setQr] = useState(null);
+  const [qrError, setQrError] = useState('');
+  const [issuing, setIssuing] = useState(false);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog.open) dialog.showModal();
+    return () => issueRequest.current?.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!qr) return undefined;
+    const timeout = setTimeout(() => {
+      setQr(null);
+      setQrError('QR 코드가 만료됐어요. 새 QR을 발급해 주세요.');
+    }, Math.max(0, Date.parse(qr.expires_at) - Date.now()));
+    return () => clearTimeout(timeout);
+  }, [qr]);
+
+  const { reservation, deadline } = reminder;
+  const seat = [
+    reservation.floor == null ? reservation.room_name : `${reservation.floor}층`,
+    reservation.seat_number == null ? null : `${reservation.seat_number}번 좌석`,
+  ].filter(Boolean).join(' ');
+
+  async function toggleQr() {
+    if (qr) {
+      setQr(null);
+      return;
+    }
+    if (issuing) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    issueRequest.current = controller;
+    setIssuing(true);
+    setQrError('');
+    try {
+      const data = await apiFetch(
+        `/api/reservations/${reservation.id}/check-in-token`,
+        { method: 'POST', signal },
+      ).then(readJson);
+      if (!signal.aborted) setQr(data);
+    } catch (error) {
+      if (!signal.aborted) setQrError(`QR 발급에 실패했습니다. ${error.message}`);
+    } finally {
+      if (!signal.aborted) setIssuing(false);
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="library-card library-booking-panel"
+      aria-labelledby="library-check-in-title"
+      onClose={onDismiss}
+      style={{ width: 'min(420px, calc(100% - 32px))' }}
+    >
+      <h2 id="library-check-in-title">체크인해 주세요</h2>
+      <p>{seat || '예약 좌석'}의 이용 시간이 시작됐어요.</p>
+      <p>체크인 마감 {checkInTimeFormat.format(deadline)}</p>
+      {qrError && <p className="library-field-error" role="alert">{qrError}</p>}
+      <div id="library-check-in-qr" hidden={!qr}>
+        {qr && (
+          <QRCodeSVG
+            value={makeCheckInUrl(reservation, qr.token)}
+            title="체크인용 좌석 예약 QR 코드"
+            size={208}
+            marginSize={4}
+            style={{ display: 'block', width: '100%', maxWidth: 208, height: 'auto', margin: '0 auto 12px' }}
+          />
+        )}
+      </div>
+      <form method="dialog" className="library-time-fields">
+        <button
+          type="button"
+          className="library-primary-button"
+          aria-expanded={!!qr}
+          aria-controls="library-check-in-qr"
+          disabled={issuing}
+          onClick={toggleQr}
+        >
+          {issuing ? 'QR 발급 중…' : qr ? 'QR 코드 숨기기' : 'QR 코드 보기'}
+        </button>
+        <button type="button" className="library-floor-tab" onClick={onOpenScanner}>QR 스캔</button>
+        <button type="submit" className="library-floor-tab">닫기</button>
+      </form>
+    </dialog>
+  );
+}
+
+function CheckInReminder({ reservationVersion, onOpenScanner }) {
+  const [reminder, setReminder] = useState(null);
+  const dismissed = useRef(new Set());
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let loading = false;
+    let startTimer;
+    let closeTimer;
+
+    async function refresh() {
+      if (signal.aborted || loading) return;
+      loading = true;
+      clearTimeout(startTimer);
+
+      try {
+        const reservations = await apiFetch('/api/reservations/my', { signal, cache: 'no-store' })
+          .then(readJson);
+        if (signal.aborted) return;
+
+        const now = Date.now();
+        const pending = reservations
+          .filter((item) => item.status === 'RESERVED' && !dismissed.current.has(item.id))
+          .map((reservation) => ({
+            reservation,
+            start: Date.parse(reservation.starts_at),
+            deadline: Math.min(Date.parse(reservation.cancel_until), Date.parse(reservation.ends_at)),
+          }))
+          .filter(({ start, deadline }) => Number.isFinite(start) && start < deadline && now < deadline)
+          .sort((first, second) => first.start - second.start);
+
+        const current = pending.find(({ start }) => start <= now);
+        const next = pending.find(({ start }) => start > now);
+        setReminder(current ?? null);
+
+        clearTimeout(closeTimer);
+        if (current) {
+          closeTimer = setTimeout(() => setReminder(null), current.deadline - now);
+        }
+        if (next) {
+          startTimer = setTimeout(refresh, Math.min(next.start - now, MAX_TIMEOUT_MS));
+        }
+      } catch (error) {
+        if (!signal.aborted) {
+          setReminder(null);
+          console.warn('체크인 안내용 예약 조회 실패', error);
+        }
+      } finally {
+        loading = false;
+      }
+    }
+
+    function onVisible() {
+      if (document.visibilityState === 'visible') refresh();
+    }
+
+    refresh();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      controller.abort();
+      clearTimeout(startTimer);
+      clearTimeout(closeTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [reservationVersion]);
+
+  if (!reminder) return null;
+
+  const id = reminder.reservation.id;
+  return (
+    <CheckInDialog
+      key={id}
+      reminder={reminder}
+      onOpenScanner={onOpenScanner}
+      onDismiss={() => {
+        dismissed.current.add(id);
+        setReminder((current) => current?.reservation.id === id ? null : current);
+      }}
+    />
+  );
+}
+
 export default function SeatReservation({ headerActions }) {
-  const loggedIn = !!getAuth();
+  const auth = getAuth();
+  const loggedIn = !!auth;
   const [floor, setFloor] = useState(1);
   const [date, setDate] = useState(DEFAULT_DATE);
   const [startTime, setStartTime] = useState('10:00');
@@ -54,9 +264,64 @@ export default function SeatReservation({ headerActions }) {
   const [seatsWithStatus, setSeatsWithStatus] = useState([]);
   const [policy, setPolicy] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [reservationVersion, setReservationVersion] = useState(0);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [checkInLink, setCheckInLink] = useState(() => ({
+    id: new URLSearchParams(window.location.search).get('check_in'),
+    token: new URLSearchParams(window.location.hash.slice(1)).get('token'),
+  }));
+  const { id: checkInId, token: checkInToken } = checkInLink;
+  const validCheckInLink = /^[1-9][0-9]{0,18}$/.test(checkInId ?? '')
+    && /^[A-Za-z0-9_-]{43}$/.test(checkInToken ?? '');
+  const [checkInError, setCheckInError] = useState('');
+  const [checkInNotice, setCheckInNotice] = useState('');
+  const [checkInAttempt, setCheckInAttempt] = useState(0);
+  const userId = auth?.user?.id;
+
+  const openScanner = () => setScanning(true);
+  const acceptScannedCheckIn = useCallback((link) => {
+    setScanning(false);
+    setCheckInNotice('');
+    setCheckInLink(link);
+    setCheckInAttempt((attempt) => attempt + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!loggedIn || !checkInId) return undefined;
+
+    if (!validCheckInLink) {
+      setCheckInError('유효한 체크인 토큰이 없습니다. 새 QR을 발급해 주세요.');
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    setCheckInError('');
+    apiFetch(`/api/reservations/${checkInId}/check-in`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: checkInToken }),
+      signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) await readJson(response);
+        if (signal.aborted) return;
+
+        removeCheckInLink();
+        setCheckInLink({ id: null, token: null });
+        setCheckInNotice('체크인이 완료되었습니다.');
+        setReservationVersion((version) => version + 1);
+        setRefreshKey((key) => key + 1);
+      })
+      .catch((error) => {
+        if (!signal.aborted) setCheckInError(error.message);
+      });
+
+    return () => controller.abort();
+  }, [loggedIn, userId, checkInId, checkInToken, validCheckInLink, checkInAttempt]);
 
   const duration = toMinutes(endTime) - toMinutes(startTime);
   const maxHours = policy?.max_reservation_hours;
@@ -136,6 +401,7 @@ export default function SeatReservation({ headerActions }) {
     setSaving(true);
     try {
       await createReservation({ seatId: selectedSeatId, date, start: startTime, end: endTime });
+      setReservationVersion((version) => version + 1);
       setSelectedSeatId(null);
       setNotice(`${floor}층 ${selectedSeat.seat_number}번 좌석 예약이 완료되었습니다.`);
     } catch (error) {
@@ -161,11 +427,47 @@ export default function SeatReservation({ headerActions }) {
 
         <div className="library-header-actions">
           <span className="library-demo-chip">프론트엔드 데모</span>
+          {loggedIn && (
+            <button type="button" className="library-floor-tab" aria-haspopup="dialog" onClick={openScanner}>
+              QR 스캔
+            </button>
+          )}
           {headerActions}
         </div>
       </header>
 
       <main className="library-main">
+        {checkInId && (
+          <p className="library-notice" role="status">
+            {!loggedIn ? '로그인하면 체크인을 진행합니다.' : checkInError || '체크인 중입니다…'}
+            {loggedIn && checkInError && (
+              <>
+                {' '}
+                {validCheckInLink && (
+                  <button
+                    type="button"
+                    className="library-floor-tab"
+                    onClick={() => setCheckInAttempt((attempt) => attempt + 1)}
+                  >
+                    다시 시도
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="library-floor-tab"
+                  onClick={() => {
+                    removeCheckInLink();
+                    setCheckInLink({ id: null, token: null });
+                    setCheckInError('');
+                  }}
+                >
+                  안내 닫기
+                </button>
+              </>
+            )}
+          </p>
+        )}
+        {checkInNotice && <p className="library-notice" role="status">{checkInNotice}</p>}
         <div className="library-layout">
           <section className="library-card library-seat-panel" aria-labelledby="seats-title">
             <div className="library-card-heading">
@@ -308,6 +610,12 @@ export default function SeatReservation({ headerActions }) {
           </aside>
         </div>
       </main>
+      {loggedIn && !checkInId && !scanning && (
+        <CheckInReminder key={userId} reservationVersion={reservationVersion} onOpenScanner={openScanner} />
+      )}
+      {loggedIn && scanning && (
+        <CheckInQrScanner onScan={acceptScannedCheckIn} onClose={() => setScanning(false)} />
+      )}
     </div>
   );
 }

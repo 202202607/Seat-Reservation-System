@@ -135,7 +135,7 @@ public class SignupService {
 
     /** 설정(ADMIN_SIGNUP_CODE)이 비어 있으면 관리자 가입은 막힌다. 비교는 시간 차이가 나지 않게 한다. */
     private boolean adminCodeMatches(String code) {
-        if (adminSignupCode.isEmpty()) {
+        if (adminSignupCode.isEmpty() || code == null) {
             return false;
         }
         return MessageDigest.isEqual(adminSignupCode.getBytes(StandardCharsets.UTF_8),

@@ -135,6 +135,15 @@ public class ReservationRepository {
         return !ids.isEmpty();
     }
 
+    /** 회원 행 잠금 이후 현재 새 예약 제한이 적용 중인지 확인한다. */
+    public boolean isReservationRestricted(long userId, LocalDateTime now) {
+        Integer count = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM APP_MEMBERS
+                WHERE id = ? AND restricted_until > ?
+                """, Integer.class, userId, Timestamp.valueOf(now));
+        return count != null && count > 0;
+    }
+
     /** RESERVED 상태로 예약을 저장하고 생성된 reservation_id 를 돌려준다. */
     public long insertReserved(long userId, long seatId, TimeSlot slot) {
         KeyHolder keys = new GeneratedKeyHolder();

@@ -2,6 +2,8 @@ package com.example.demo.seat;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,6 +18,35 @@ public class SeatRepository {
 
     public SeatRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    public record SeatSnapshot(Seat seat, SeatStatus status) {}
+
+    /** 한 시점의 모든 활성 좌석과 점유 상태를 층·좌석 번호순으로 조회한다. */
+    public List<SeatSnapshot> findCurrentStatus(LocalDateTime now) {
+        Timestamp at = Timestamp.valueOf(now);
+        return jdbc.query("""
+                SELECT s.seat_id, s.seat_number, s.floor, s.room_name, s.is_active,
+                       CASE
+                           WHEN occupancy.priority = 2 THEN 'IN_USE'
+                           WHEN occupancy.priority = 1 THEN 'RESERVED'
+                           ELSE 'AVAILABLE'
+                       END AS display_status
+                FROM seats s
+                LEFT JOIN (
+                    SELECT r.seat_id,
+                           MAX(CASE WHEN r.status = 'CHECKED_IN' THEN 2 ELSE 1 END) AS priority
+                    FROM reservations r
+                    WHERE r.status IN ('RESERVED', 'CHECKED_IN')
+                      AND r.start_time <= ? AND r.end_time > ?
+                    GROUP BY r.seat_id
+                ) occupancy ON occupancy.seat_id = s.seat_id
+                WHERE s.is_active = 'Y'
+                ORDER BY s.floor, s.seat_number, s.seat_id
+                """,
+                (rs, row) -> new SeatSnapshot(map(rs, row),
+                        SeatStatus.valueOf(rs.getString("display_status"))),
+                at, at);
     }
 
     /** 해당 층의 사용 가능한 좌석을 번호순으로. */

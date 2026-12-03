@@ -42,6 +42,7 @@ public class SecurityConfig {
                         "/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/auth/verify-email").permitAll()
                 // 관리자 전용 (US-03, US-12~18)
+                .requestMatchers("/api/seats/current").hasAuthority("ROLE_ADMIN")
                 .requestMatchers("/api/admin/**").hasRole(ADMIN)
                 // 학생 전용: 예약 생성(US-05), 내 예약 조회·취소(US-06, US-09), 이후 QR·체크인(US-08)
                 .requestMatchers("/api/reservations", "/api/reservations/**").hasRole(STUDENT)

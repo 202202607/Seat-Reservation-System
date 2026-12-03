@@ -4,6 +4,7 @@ import Signup from './Signup';
 import SeatReservation from './SeatReservation';
 import ReservationHistory from './ReservationHistory';
 import { getAuth, logout } from './auth';
+import AdminDashboard from './AdminDashboard';
 
 export default function App() {
   const [session, setSession] = useState(getAuth);
@@ -74,8 +75,15 @@ export default function App() {
         <Signup onGoToLogin={() => setAuthPage('login')} />
       )}
 
-      {session && !isAdmin && page === 'history' ? (
-        <ReservationHistory key={session.user.id} headerActions={headerActions} />
+      {isAdmin ? (
+        <AdminDashboard
+          headerActions={headerActions}
+        />
+      ) : session && page === 'history' ? (
+        <ReservationHistory
+          key={session.user.id}
+          headerActions={headerActions}
+        />
       ) : (
         <SeatReservation
           key={session?.user?.id ?? 'guest'}

@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-/** GET /api/seats, GET /api/seats/stream (US-04). 로그인한 사용자만 호출할 수 있다. */
+/** GET /api/seats, GET /api/seats/stream (US-04). 로그인 사용자용 좌석 조회와 관리자용 좌석 현황 API. */
 @RestController
 @RequestMapping("/api/seats")
 public class SeatController {
@@ -37,6 +37,17 @@ public class SeatController {
 
     public record SeatStatusResponse(String date, String start, String end, PolicyView policy, List<SeatView> seats) {}
 
+    public record CurrentSeatStatusResponse(List<SeatView> seats) {}
+
+    /** 관리자용 현재 좌석 현황. SecurityFilterChain에서 ROLE_ADMIN으로 제한한다. */
+    @GetMapping("/current")
+    public CurrentSeatStatusResponse currentSeats() {
+        List<SeatView> seats = seatService.getCurrentSeatStatus().stream()
+                .map(SeatController::toSeatView)
+                .toList();
+        return new CurrentSeatStatusResponse(seats);
+    }
+
     @GetMapping
     public SeatStatusResponse seats(@AuthenticationPrincipal Jwt user,
                                     @RequestParam int floor,
@@ -51,11 +62,16 @@ public class SeatController {
                 result.today().toString(), p.lastBookableDate(result.today()).toString(),
                 p.openTime().format(HH_MM), p.closeTime().format(HH_MM), p.slotMinutes());
         List<SeatView> seats = result.seats().stream()
-                .map(s -> new SeatView(s.seat().seatId(), s.seat().seatNumber(), s.seat().floor(),
-                        s.seat().roomName(), s.status().name()))
+                .map(SeatController::toSeatView)
                 .toList();
         return new SeatStatusResponse(slot.date().toString(), slot.start().format(HH_MM),
                 slot.end().format(HH_MM), policy, seats);
+    }
+
+    private static SeatView toSeatView(SeatService.SeatWithStatus row) {
+        Seat seat = row.seat();
+        return new SeatView(seat.seatId(), seat.seatNumber(), seat.floor(),
+                seat.roomName(), row.status().name());
     }
 
     @GetMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
