@@ -144,6 +144,11 @@ public class ReservationRepository {
         return count != null && count > 0;
     }
 
+    public Optional<LocalDateTime> restrictionEnd(long userId) {
+        return jdbc.query("SELECT restricted_until FROM APP_MEMBERS WHERE id = ? AND restricted_until IS NOT NULL",
+                (rs, row) -> rs.getTimestamp(1).toLocalDateTime(), userId).stream().findFirst();
+    }
+
     /** RESERVED 상태로 예약을 저장하고 생성된 reservation_id 를 돌려준다. */
     public long insertReserved(long userId, long seatId, TimeSlot slot) {
         KeyHolder keys = new GeneratedKeyHolder();

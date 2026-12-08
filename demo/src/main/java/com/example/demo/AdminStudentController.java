@@ -33,7 +33,7 @@ public class AdminStudentController {
 
     public record StudentView(long student_id, String studentid, String name, Integer floor,
                               Integer seat_number, String restricted_until,
-                              boolean restricted) {}
+                              boolean restricted, int noshow_count) {}
 
     public record RestrictionRequest(String restricted_until) {}
 
@@ -43,7 +43,7 @@ public class AdminStudentController {
         LocalDateTime now = LocalDateTime.now(clock);
         Timestamp at = Timestamp.valueOf(now);
         return jdbc.query("""
-                SELECT m.id, m.studentid, m.name, m.restricted_until,
+                SELECT m.id, m.studentid, m.name, m.restricted_until, COALESCE(m.noshow_count, 0) AS noshow_count,
                        current_seat.floor, current_seat.seat_number
                 FROM APP_MEMBERS m
                 LEFT JOIN (
@@ -63,7 +63,7 @@ public class AdminStudentController {
             String untilIso = until == null ? null : until.atZone(TimeConfig.ZONE).toOffsetDateTime().toString();
             return new StudentView(rs.getLong("id"), rs.getString("studentid"), rs.getString("name"),
                     rs.getObject("floor", Integer.class), rs.getObject("seat_number", Integer.class),
-                    untilIso, until != null && until.isAfter(now));
+                    untilIso, until != null && until.isAfter(now), rs.getInt("noshow_count"));
         }, at, at);
     }
 
