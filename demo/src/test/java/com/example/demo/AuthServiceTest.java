@@ -33,7 +33,7 @@ class AuthServiceTest {
 
     @BeforeEach
     void setUp() {
-        auth = new AuthService(members, jdbc, jwt, encoder);
+        auth = new AuthService(members, jdbc, jwt, encoder, 6);
     }
 
     private Member active(Member member, long id) {
@@ -52,14 +52,14 @@ class AuthServiceTest {
                 .hasMessageContaining("입력");
         assertThatThrownBy(() -> auth.login("202404510", ""))
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
-        verify(members, never()).findByStudentid(anyString());
+        verify(members, never()).findForLogin(anyString());
     }
 
     @Test
     void wrongPasswordIsUnauthorized() {
         Member student = new Member("학생", "202404510", "s@univ.ac.kr", encoder.encode(PASSWORD));
         student.activate();
-        when(members.findByStudentid("202404510")).thenReturn(Optional.of(active(student, 1L)));
+        when(members.findForLogin("202404510")).thenReturn(Optional.of(active(student, 1L)));
         assertThatThrownBy(() -> auth.login("202404510", "other1234!"))
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.UNAUTHORIZED));
     }
@@ -67,7 +67,7 @@ class AuthServiceTest {
     @Test
     void pendingAccountCannotLogIn() {
         Member pending = new Member("학생", "202404510", "s@univ.ac.kr", encoder.encode(PASSWORD));
-        when(members.findByStudentid("202404510")).thenReturn(Optional.of(active(pending, 1L)));
+        when(members.findForLogin("202404510")).thenReturn(Optional.of(active(pending, 1L)));
         assertThatThrownBy(() -> auth.login("202404510", PASSWORD))
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN))
                 .hasMessageContaining("이메일 인증");
@@ -77,7 +77,7 @@ class AuthServiceTest {
     void studentTokenCarriesStudentRoleAndSpecTtl() {
         Member student = new Member("학생", "202404510", "s@univ.ac.kr", encoder.encode(PASSWORD));
         student.activate();
-        when(members.findByStudentid("202404510")).thenReturn(Optional.of(active(student, 1L)));
+        when(members.findForLogin("202404510")).thenReturn(Optional.of(active(student, 1L)));
 
         var tokens = auth.login("202404510", PASSWORD);
 
@@ -91,7 +91,7 @@ class AuthServiceTest {
     @Test
     void adminLogsInWithAdminIdAndGetsAdminRole() {
         Member admin = Member.admin("관리자", "libadmin", "a@library.ac.kr", encoder.encode(PASSWORD));
-        when(members.findByStudentid("libadmin")).thenReturn(Optional.of(active(admin, 9L)));
+        when(members.findForLogin("libadmin")).thenReturn(Optional.of(active(admin, 9L)));
 
         var tokens = auth.login("libadmin", PASSWORD);
 

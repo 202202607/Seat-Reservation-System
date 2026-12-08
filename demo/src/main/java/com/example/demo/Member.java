@@ -67,6 +67,19 @@ class Member {
         return member;
     }
 
+    @Column(nullable = false)
+    private int loginFailedCount;
+    @Column(nullable = false)
+    private boolean loginLocked;
+
+    public int getLoginFailedCount() { return loginFailedCount; }
+    public boolean isLoginLocked() { return loginLocked; }
+    public void recordLoginFailure(int limit) {
+        if (!loginLocked && ++loginFailedCount >= limit) loginLocked = true;
+    }
+    public void resetLoginFailures() { loginFailedCount = 0; }
+    public void unlockLogin() { loginLocked = false; resetLoginFailures(); }
+
     public boolean isActive() {
         return STATUS_ACTIVE.equals(status);
     }

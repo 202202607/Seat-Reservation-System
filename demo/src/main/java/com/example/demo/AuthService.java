@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -24,8 +25,12 @@ public class AuthService {
     private final BCryptPasswordEncoder encoder;
     // 존재하지 않는 학번도 BCrypt 연산을 수행합니다.
     private final String dummyHash;
+    private final int failureLimit;
 
-    public AuthService(MemberRepository members, JdbcTemplate jdbc, JwtService tokens, BCryptPasswordEncoder encoder) {
+    public AuthService(MemberRepository members, JdbcTemplate jdbc, JwtService tokens, BCryptPasswordEncoder encoder,
+                       @Value("${app.auth.login-failure-limit:6}") int failureLimit) {
+        if (failureLimit < 1) throw new IllegalArgumentException("로그인 실패 한도는 양수여야 합니다.");
+        this.failureLimit = failureLimit;
         this.members = members; this.jdbc = jdbc; this.tokens = tokens; this.encoder = encoder;
         this.dummyHash = encoder.encode(UUID.randomUUID().toString());
     }
@@ -39,7 +44,8 @@ public class AuthService {
      * US-02 AC1·AC2: 학번(숫자 9자리) 또는 관리자 ID와 비밀번호로 로그인한다.
      * 빈 값이면 400(필수 입력 안내), 형식이 틀리거나 불일치면 401(실패 안내)이다.
      */
-    @Transactional
+    // 인증 거부 응답이 나가도 실패 횟수/잠금 변경은 커밋해야 한다.
+    @Transactional(noRollbackFor = ResponseStatusException.class)
     public TokenResponse login(String loginId, String password) {
         if (loginId == null || loginId.isBlank() || password == null || password.isEmpty())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "학번(관리자 ID)과 비밀번호를 모두 입력해 주세요.");
@@ -47,13 +53,20 @@ public class AuthService {
         if (!(id.matches(SignupService.STUDENT_ID_PATTERN) || id.matches(SignupService.ADMIN_ID_PATTERN))
                 || password.length() > 200)
             throw unauthorized();
-        Member member = members.findByStudentid(id).orElse(null);
+        Member member = members.findForLogin(id).orElse(null);
         boolean matches = encoder.matches(password, member == null ? dummyHash : member.getPasswordHash());
-        if (!matches || member == null) throw unauthorized();
+        if (member == null) throw unauthorized();
+        if (member.isLoginLocked()) throw locked();
+        if (!matches) {
+            member.recordLoginFailure(failureLimit);
+            if (member.isLoginLocked()) throw locked();
+            throw unauthorized();
+        }
         if (!member.isActive()) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "이메일 인증을 완료해야 로그인할 수 있습니다.");}
+        member.resetLoginFailures();
         Instant now = Instant.now();
         String sid = UUID.randomUUID().toString();
         TokenResponse result = issue(member, sid, now);
@@ -70,7 +83,7 @@ public class AuthService {
                 || !sameHash(session.refreshHash(), refreshToken)) throw unauthorized();
         Member member = members.findById(session.memberId()).orElseThrow(AuthService::unauthorized);
         // 비활성화된 계정은 새 토큰을 받지 못한다. 역할이 바뀌었으면 새 토큰에 바뀐 역할이 담긴다.
-        if (!member.isActive()) throw unauthorized();
+        if (!member.isActive() || member.isLoginLocked()) throw unauthorized();
         Instant now = Instant.now();
         TokenResponse result = issue(member, session.id(), now);
         jdbc.update("UPDATE AUTH_SESSIONS SET REFRESH_HASH = ?, EXPIRES_AT = ? WHERE SESSION_ID = ?",
@@ -98,7 +111,7 @@ public class AuthService {
         Integer count = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM AUTH_SESSIONS s JOIN APP_MEMBERS m ON m.id = s.MEMBER_ID
                 WHERE s.SESSION_ID = ? AND s.MEMBER_ID = ? AND s.REVOKED = 0 AND s.EXPIRES_AT > ?
-                  AND m.status = 'ACTIVE' AND m.role = ?
+                  AND m.status = 'ACTIVE' AND m.role = ? AND m.login_locked = 0
                 """,
                 Integer.class, jwt.getClaimAsString("sid"), Long.parseLong(jwt.getSubject()),
                 Timestamp.from(Instant.now()), role);
@@ -133,6 +146,9 @@ public class AuthService {
     }
     private static boolean sameHash(String expected, String token) {
         return MessageDigest.isEqual(expected.getBytes(StandardCharsets.US_ASCII), hash(token).getBytes(StandardCharsets.US_ASCII));
+    }
+    private static ResponseStatusException locked() {
+        return new ResponseStatusException(HttpStatus.LOCKED, "로그인 실패가 누적되어 계정이 잠겼습니다. 관리자에게 잠금 해제를 요청해 주세요.");
     }
     private static ResponseStatusException unauthorized() {
         return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "학번(관리자 ID)·비밀번호 또는 인증 토큰을 확인해 주세요.");
