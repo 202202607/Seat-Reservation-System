@@ -1,7 +1,7 @@
 package com.example.demo.policy;
 
 import com.example.demo.common.BusinessException;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -50,7 +50,11 @@ public class AdminExamPolicyController {
     private static String date(JsonNode request, String key) {
         JsonNode value = request.path(key);
         if (value.isMissingNode() || value.isNull()) return null;
-        if (!value.isTextual()) throw BusinessException.badRequest(key + " 값은 YYYY-MM-DD 형식이어야 합니다.");
-        return value.textValue();
+        if (!value.isString()) {
+            throw BusinessException.badRequest(
+                key + " 값은 YYYY-MM-DD 형식이어야 합니다."
+            );
+        }
+        return value.stringValue();
     }
 }
