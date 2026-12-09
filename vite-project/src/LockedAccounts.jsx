@@ -1,14 +1,26 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from './auth';
 import { readJson } from './seatApi';
 
 export default function LockedAccounts() {
-  const [accounts, setAccounts] = useState([]);
+  const [accounts, setAccounts] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [selected, setSelected] = useState(null);
   const [saving, setSaving] = useState(false);
   const [revision, setRevision] = useState(0);
+  const unlockDialogRef = useRef(null);
+
+  useEffect(() => {
+    const dialog = unlockDialogRef.current;
+
+    if (selected && !dialog.open) {
+      dialog.showModal();
+    } else if (!selected && dialog.open) {
+      dialog.close();
+    }
+  }, [selected]);
+
   useEffect(() => {
     const controller = new AbortController();
     let timer;
@@ -22,6 +34,7 @@ export default function LockedAccounts() {
     load();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [revision]);
+
   async function unlock() {
     setSaving(true); setError(''); setNotice('');
     try {
@@ -32,20 +45,62 @@ export default function LockedAccounts() {
     } catch (e) { setError(e.message); }
     finally { setSaving(false); }
   }
-  return <section className="admin-students__panel" aria-label="로그인 잠금 관리">
-    <h2>로그인 잠금 관리</h2>
-    <p>학생·관리자 계정의 로그인 잠금은 관리자가 해제합니다.</p>
-    {error && <p role="alert">{error}</p>}
-    {notice && <p role="status">{notice}</p>}
-    <button type="button" disabled={saving} onClick={() => setRevision((r) => r + 1)}>다시 조회</button>
-    {accounts.length === 0 ? <p>잠긴 계정이 없습니다.</p> : <ul>{accounts.map((a) => <li key={a.id}>
-      {a.login_id} {a.name} ({a.role === 'ROLE_ADMIN' ? '관리자' : '학생'}) · 실패 {a.failed_count}회{' '}
-      <button type="button" disabled={saving} onClick={() => setSelected(a)}>잠금 해제</button>
-    </li>)}</ul>}
-    {selected && <div role="alertdialog" aria-label="로그인 잠금 해제 확인">
-      <p>{selected.login_id} 계정의 잠금과 로그인 실패 횟수를 초기화할까요?</p>
-      <button type="button" disabled={saving} onClick={unlock}>해제</button>
-      <button type="button" disabled={saving} onClick={() => setSelected(null)}>취소</button>
-    </div>}
-  </section>;
+
+  return (
+    <div className="admin-students__panel">
+      <div className="admin-students__fields">
+        <button type="button" className="admin-students__button" disabled={saving}
+          onClick={() => setRevision((r) => r + 1)}>다시 조회</button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {!accounts && !error && <p role="status">잠긴 계정을 불러오는 중입니다.</p>}
+      {accounts?.length === 0 && <p>잠긴 계정이 없습니다.</p>}
+      {accounts?.length > 0 && (
+        <ul className="admin-students__accounts">
+          {accounts.map((account) => (
+            <li key={account.id}>
+              <span>{account.login_id} {account.name} ({account.role === 'ROLE_ADMIN' ? '관리자' : '학생'}) · 실패 {account.failed_count}회</span>
+              <button type="button" className="admin-students__button" disabled={saving}
+                onClick={() => setSelected(account)}>잠금 해제</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <dialog
+        ref={unlockDialogRef}
+        className="admin-students__unlock-dialog"
+        role="alertdialog"
+        aria-label="로그인 잠금 해제 확인"
+        aria-describedby="unlock-dialog-message"
+        onCancel={(event) => {
+          event.preventDefault();
+          if (!saving) setSelected(null);
+        }}
+      >
+        <p id="unlock-dialog-message">
+          {selected?.login_id} 계정의 잠금과 로그인 실패 횟수를 초기화할까요?
+        </p>
+
+        <div className="admin-students__unlock-actions">
+          <button
+            type="button"
+            className="admin-students__button"
+            disabled={saving}
+            onClick={() => setSelected(null)}
+          >
+            취소
+          </button>
+          <button
+            type="button"
+            className="admin-students__button"
+            disabled={saving}
+            onClick={unlock}
+          >
+            {saving ? '해제 중…' : '해제'}
+          </button>
+        </div>
+      </dialog>
+    </div>
+  );
 }
