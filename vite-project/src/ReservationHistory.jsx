@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from './auth';
 import './ReservationHistory.css';
 
@@ -27,6 +27,11 @@ export default function ReservationHistory({ headerActions }) {
   const [notice, setNotice] = useState('');
   const [actionError, setActionError] = useState('');
   const [cancellingId, setCancellingId] = useState(null);
+  const pendingCancellation = useRef(false);
+  const [reasons, setReasons] = useState([]);
+  const [reasonError, setReasonError] = useState('');
+  const [selectedReasons, setSelectedReasons] = useState({});
+  const [reasonAttempt, setReasonAttempt] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
   const [now, setNow] = useState(Date.now);
 
@@ -43,6 +48,20 @@ export default function ReservationHistory({ headerActions }) {
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [refreshKey]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setReasonError('');
+    apiFetch('/api/cancellation-reasons', { signal: controller.signal })
+      .then(readJson)
+      .then(data => {
+        if (!controller.signal.aborted) setReasons(data);
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) setReasonError(error.message);
+      });
+    return () => controller.abort();
+  }, [reasonAttempt]);
 
   // 화면을 열어 둔 동안에도 시작/종료 경계에 따라 상태와 취소 버튼을 갱신합니다.
   useEffect(() => {
@@ -68,15 +87,25 @@ export default function ReservationHistory({ headerActions }) {
     }), [reservations, status, sort]);
 
   async function cancelReservation(item) {
-    if (cancellingId !== null || !item.can_cancel) return;
+    const reason = selectedReasons[item.id];
+    if (pendingCancellation.current || !item.can_cancel || !reason) return;
     if (!window.confirm(`${item.date} ${item.start_time} 예약을 취소할까요?`)) return;
+    pendingCancellation.current = true;
     setCancellingId(item.id); setActionError(''); setNotice('');
     try {
-      const result = await readJson(await apiFetch(`/api/reservations/${item.id}/cancel`, { method: 'PATCH' }));
+      const result = await readJson(await apiFetch(`/api/reservations/${item.id}/cancel`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cancel_reason: reason }),
+      }));
       setItems(current => current.map(value => value.id === item.id ? { ...value, status: 'CANCELLED', can_cancel: false } : value));
       setNotice(result.message || '예약이 취소되었습니다.');
     } catch (e) { setActionError(e.message); }
-    finally { setCancellingId(null); setRefreshKey(value => value + 1); }
+    finally {
+      pendingCancellation.current = false;
+      setCancellingId(null);
+      setRefreshKey(value => value + 1);
+    }
   }
 
   return (
@@ -109,6 +138,10 @@ export default function ReservationHistory({ headerActions }) {
             <span className="rh-count">{filtered.length}건</span>
           </div>
           {notice && <p className="rh-success" role="status">{notice}</p>}
+          {reasonError && <div className="rh-error" role="alert">
+            취소 사유를 불러오지 못했습니다. {reasonError}
+            <button type="button" onClick={() => setReasonAttempt(value => value + 1)}>사유 다시 조회</button>
+          </div>}
           {actionError && <p className="rh-error" role="alert">{actionError}</p>}
           {error && <div className="rh-error" role="alert">{error}
             <button type="button" disabled={loading || cancellingId !== null} onClick={() => setRefreshKey(value => value + 1)}>다시 조회</button>
@@ -125,10 +158,25 @@ export default function ReservationHistory({ headerActions }) {
                   {item.room_name && <p className="rh-room">{item.room_name}</p>}
                   <p className="rh-date">{item.date.replaceAll('-', '.')}<span>{item.start_time}–{item.end_time}</span></p>
                 </div>
-                <button type="button" className="rh-cancel" disabled={!item.can_cancel || cancellingId !== null}
-                  onClick={() => cancelReservation(item)} aria-label={`예약 ${item.id} 취소`}>
-                  {cancellingId === item.id ? '취소 중…' : item.status === 'CANCELLED' ? '취소됨' : item.can_cancel ? '예약 취소' : '취소 불가'}
-                </button>
+                <div className="rh-cancel-controls">
+                  {item.can_cancel && <label>
+                    취소 사유
+                    <select value={selectedReasons[item.id] ?? ''}
+                      disabled={cancellingId !== null || !reasons.length}
+                      onChange={event => {
+                        const reason = event.target.value;
+                        setSelectedReasons(previous => ({ ...previous, [item.id]: reason }));
+                      }}>
+                      <option value="">{reasons.length ? '사유를 선택해 주세요' : '사유 조회 대기'}</option>
+                      {reasons.map(reason => <option key={reason.code} value={reason.code}>{reason.label}</option>)}
+                    </select>
+                  </label>}
+                  <button type="button" className="rh-cancel"
+                    disabled={!item.can_cancel || !selectedReasons[item.id] || cancellingId !== null}
+                    onClick={() => cancelReservation(item)} aria-label={`예약 ${item.id} 취소`}>
+                    {cancellingId === item.id ? '취소 중…' : item.status === 'CANCELLED' ? '취소됨' : item.can_cancel ? '예약 취소' : '취소 불가'}
+                  </button>
+                </div>
               </div>
             </article>)}
           </div>}

@@ -42,7 +42,7 @@ public class SeatService {
 
     /** 좌석 현황과 함께, 화면이 예약 가능 범위를 안내할 수 있도록 적용 정책을 돌려준다. */
     public record SeatStatusResult(TimeSlot slot, LocalDate today, ReservationPolicy policy,
-                                   List<SeatWithStatus> seats) {}
+                                   List<SeatWithStatus> seats, List<String> bookableDates) {}
 
     /**
      * 층의 좌석 목록과 시간대가 겹치는 점유 예약을 각각 한 번씩 조회한 뒤 메모리에서 상태를 계산한다.
@@ -58,6 +58,8 @@ public class SeatService {
                 .map(seat -> new SeatWithStatus(seat,
                         SeatStatus.of(bySeat.getOrDefault(seat.seatId(), List.of()), viewerId)))
                 .toList();
-        return new SeatStatusResult(slot, LocalDate.now(clock), policies.getPolicy(slot.date()), result);
+        LocalDate today = LocalDate.now(clock);
+        var calendar = policies.getBookingCalendar(slot.date(), today);
+        return new SeatStatusResult(slot, today, calendar.policy(), result, calendar.bookableDates());
     }
 }

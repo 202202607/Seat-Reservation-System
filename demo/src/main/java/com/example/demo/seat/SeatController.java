@@ -33,7 +33,7 @@ public class SeatController {
     /** 화면이 날짜 선택 범위·최대 이용 시간·운영 시간을 하드코딩하지 않도록 함께 내려주는 정책 값. */
     public record PolicyView(int max_reservation_hours, int max_advance_days,
                              String bookable_from, String bookable_until,
-                             String open_time, String close_time, int slot_minutes) {}
+                             String open_time, String close_time, int slot_minutes, List<String> bookable_dates) {}
 
     public record SeatStatusResponse(String date, String start, String end, PolicyView policy, List<SeatView> seats) {}
 
@@ -60,7 +60,7 @@ public class SeatController {
         ReservationPolicy p = result.policy();
         PolicyView policy = new PolicyView(p.maxReservationHours(), p.maxAdvanceDays(),
                 result.today().toString(), p.lastBookableDate(result.today()).toString(),
-                p.openTime().format(HH_MM), p.closeTime().format(HH_MM), p.slotMinutes());
+                p.openTime().format(HH_MM), p.closeTime().format(HH_MM), p.slotMinutes(), result.bookableDates());
         List<SeatView> seats = result.seats().stream()
                 .map(SeatController::toSeatView)
                 .toList();

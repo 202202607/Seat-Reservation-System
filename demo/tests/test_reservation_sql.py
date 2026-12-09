@@ -23,18 +23,20 @@ class ReservationSqlTest(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
         self.db.execute("CREATE TABLE seats (seat_id INTEGER, floor INTEGER, seat_number INTEGER, room_name TEXT)")
-        self.db.execute("CREATE TABLE reservations (reservation_id INTEGER PRIMARY KEY, seat_id INTEGER, user_id INTEGER, start_time TEXT, end_time TEXT, status TEXT, cancelled_at TEXT, cancelled_by TEXT)")
-        self.db.execute("CREATE TABLE app_members (id INTEGER, status TEXT, role TEXT, no_show_count INTEGER)")
+        self.db.execute("CREATE TABLE reservations (reservation_id INTEGER PRIMARY KEY, seat_id INTEGER, user_id INTEGER, start_time TEXT, end_time TEXT, status TEXT, cancelled_at TEXT, cancelled_by TEXT, cancel_reason TEXT)")
+        self.db.execute("CREATE TABLE app_members (id INTEGER, status TEXT, role TEXT, noshow_count INTEGER)")
         self.db.executemany("INSERT INTO app_members VALUES (?, ?, ?, 0)", [
             (7, "ACTIVE", "ROLE_STUDENT"), (8, "PENDING", "ROLE_STUDENT"),
             (9, "ACTIVE", "ROLE_ADMIN"),
         ])
+        self.db.execute("UPDATE app_members SET noshow_count = 2 WHERE id = 7")
         self.db.execute("INSERT INTO seats VALUES (5, 2, 10, 'A')")
-        self.db.executemany("INSERT INTO reservations VALUES (?, 5, ?, ?, ?, ?, NULL, NULL)", [
+        self.db.executemany("INSERT INTO reservations VALUES (?, 5, ?, ?, ?, ?, NULL, NULL, NULL)", [
             (1, 7, "2026-11-18 11:00:00", "2026-11-18 12:00:00", "RESERVED"),
             (2, 8, "2026-11-18 13:00:00", "2026-11-18 14:00:00", "RESERVED"),
             (3, 7, "2026-11-17 11:00:00", "2026-11-17 12:00:00", "CHECKED_IN"),
             (4, 7, "2026-11-16 11:00:00", "2026-11-16 12:00:00", "CANCELLED"),
+            (5, 7, "2026-11-18 11:00:00", "2026-11-18 12:00:00", "AUTO_CANCELLED"),
         ])
         self.now = "2026-11-18 10:00:00"
         self.cancel_sql = sql_in("int cancelIfAllowed")
@@ -43,11 +45,11 @@ class ReservationSqlTest(unittest.TestCase):
         # 서비스는 startedAfter = 지금 - 체크인 제한 시간(15분)을 넘긴다 (US-09 '체크인 대기' 취소 허용).
         at = at or self.now
         started_after = (datetime.datetime.fromisoformat(at) - datetime.timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
-        return self.db.execute(self.cancel_sql, (at, reservation_id, user, started_after)).rowcount
+        return self.db.execute(self.cancel_sql, (at, "STUDENT_SCHEDULE_CHANGE", reservation_id, user, started_after)).rowcount
 
     def test_history_is_owned_sorted_and_includes_past_cancelled(self):
         rows = self.db.execute(sql_in("List<ReservationHistoryItem> findHistory"), (7,)).fetchall()
-        self.assertEqual([row[0] for row in rows], [1, 3, 4])
+        self.assertEqual([row[0] for row in rows], [5, 1, 3, 4])
         self.assertEqual(self.db.execute(sql_in("List<ReservationHistoryItem> findHistory"), (99,)).fetchall(), [])
 
     def test_only_active_student_is_eligible(self):
@@ -60,14 +62,15 @@ class ReservationSqlTest(unittest.TestCase):
         self.assertEqual(self.cancel(2), 0)
         self.assertEqual(self.cancel(3), 0)
         self.assertEqual(self.cancel(4), 0)
+        self.assertEqual(self.cancel(5), 0)
         # 11:00 시작 예약: 11:15(시작 + 15분)부터는 취소 불가, 11:14:59(체크인 대기 중)는 취소 가능
         self.assertEqual(self.cancel(1, at="2026-11-18 11:15:00"), 0)
         self.assertEqual(self.cancel(1, at="2026-11-18 11:15:01"), 0)
         self.assertEqual(self.cancel(1, at="2026-11-18 11:14:59"), 1)
         self.assertEqual(self.cancel(1), 0)
-        status, at, by = self.db.execute("SELECT status, cancelled_at, cancelled_by FROM reservations WHERE reservation_id=1").fetchone()
-        self.assertEqual((status, at, by), ("CANCELLED", "2026-11-18 11:14:59", "STUDENT"))
-        self.assertEqual(self.db.execute("SELECT no_show_count FROM app_members WHERE id=7").fetchone()[0], 0)
+        status, at, by, reason = self.db.execute("SELECT status, cancelled_at, cancelled_by, cancel_reason FROM reservations WHERE reservation_id=1").fetchone()
+        self.assertEqual((status, at, by, reason), ("CANCELLED", "2026-11-18 11:14:59", "STUDENT", "STUDENT_SCHEDULE_CHANGE"))
+        self.assertEqual(self.db.execute("SELECT noshow_count FROM app_members WHERE id=7").fetchone()[0], 2)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM reservations WHERE seat_id=5 AND status IN ('RESERVED','CHECKED_IN') AND start_time < ? AND end_time > ?", ("2026-11-18 12:00:00", "2026-11-18 11:00:00")).fetchone()[0], 0)
 
 

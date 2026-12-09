@@ -30,6 +30,9 @@ class Member {
 
     private String status;
 
+    // Role changes go through the transactional role repository. A stale JPA entity
+    // from login or verification must not overwrite the current role on another update.
+    @Column(updatable = false)
     private String role;
 
     public Long getId() { return id; }

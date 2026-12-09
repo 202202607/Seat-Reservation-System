@@ -5,8 +5,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
- * 평상시 예약 정책 값 (application.properties의 app.reservation.policy.*).
- * 백로그 p.2 "정책 값 하드코딩 0건" 을 위해 코드 대신 설정에서 읽는다.
+ * 운영시간·슬롯·체크인 창 설정 (app.reservation.policy.*).
+ * 예약 가능 일수와 최대 이용시간의 설정 키는 기존 구성을 위해 유지하고, 실행 중 한도는 DB에서 읽는다.
  */
 @ConfigurationProperties(prefix = "app.reservation.policy")
 public record ReservationPolicyProperties(
