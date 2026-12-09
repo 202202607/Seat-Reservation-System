@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.Filter;
@@ -77,7 +78,9 @@ class SecurityRulesTest {
     static class StubController {
         @RequestMapping({"/api/admin/students/1/no-shows", "/api/admin/accounts/1/unlock", "/api/admin/accounts/locked", "/api/admin/dashboard", "/api/reservations", "/api/reservations/my",
                 "/api/reservations/1/cancel", "/api/reservations/1", "/api/seats", "/api/auth/me",
-                "/api/auth/signup", "/api/auth/login", "/api/auth/verify-email"})
+                "/api/auth/signup", "/api/auth/login", "/api/auth/verify-email", "/api/cancellation-reasons",
+                "/api/admin/statistics/seats", "/api/admin/users", "/api/admin/users/1/roles",
+                "/api/admin/users/1/roles/admin", "/api/admin/policies/exam-period"})
         String ok() {
             return "ok";
         }
@@ -144,4 +147,20 @@ class SecurityRulesTest {
         mvc.perform(as(patch("/api/admin/accounts/1/unlock"), ADMIN)).andExpect(status().isOk());
     }
 
+
+    @Test
+    void sprint2AdminRoutesCheckRolesServerSide() throws Exception {
+        for (var request : java.util.List.of(
+                get("/api/admin/statistics/seats"), get("/api/admin/users"), post("/api/admin/users/1/roles"),
+                delete("/api/admin/users/1/roles/admin"), get("/api/admin/policies/exam-period"),
+                put("/api/admin/policies/exam-period"))) {
+            mvc.perform(request).andExpect(status().isUnauthorized());
+            mvc.perform(as(request, STUDENT)).andExpect(status().isForbidden());
+        }
+        mvc.perform(as(get("/api/admin/statistics/seats"), ADMIN)).andExpect(status().isOk());
+        mvc.perform(as(post("/api/admin/users/1/roles"), ADMIN)).andExpect(status().isOk());
+        mvc.perform(as(put("/api/admin/policies/exam-period"), ADMIN)).andExpect(status().isOk());
+        mvc.perform(as(get("/api/cancellation-reasons"), ADMIN)).andExpect(status().isForbidden());
+        mvc.perform(as(get("/api/cancellation-reasons"), STUDENT)).andExpect(status().isOk());
+    }
 }

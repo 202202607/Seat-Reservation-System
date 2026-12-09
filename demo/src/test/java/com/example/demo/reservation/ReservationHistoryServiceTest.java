@@ -29,6 +29,7 @@ class ReservationHistoryServiceTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 18, 10, 0);
     private static final Duration WINDOW = Duration.ofMinutes(15);
     private static final LocalDateTime STARTED_AFTER = NOW.minus(WINDOW);
+    private static final StudentCancellationReason REASON = StudentCancellationReason.STUDENT_SCHEDULE_CHANGE;
     @Mock ReservationRepository reservations;
     @Mock SeatRepository seats;
     @Mock PolicyService policies;
@@ -61,18 +62,29 @@ class ReservationHistoryServiceTest {
     void cancelBeforeStartPublishesSeatChangeOnce() {
         var target = new ReservationRepository.CancellationTarget(5, 2, NOW.plusMinutes(1));
         when(reservations.findCancellationTarget(ID, USER)).thenReturn(Optional.of(target));
-        when(reservations.cancelIfAllowed(ID, USER, NOW, STARTED_AFTER)).thenReturn(1);
-        service.cancel(USER, ID);
+        when(reservations.cancelIfAllowed(ID, USER, NOW, STARTED_AFTER, REASON)).thenReturn(1);
+        service.cancel(USER, ID, REASON.name());
         verify(events).publishEvent(new SeatStatusChangedEvent(5, 2, NOW.toLocalDate()));
         verifyNoInteractions(seats);
     }
 
     @Test
+    void missingUnknownAndNonStudentReasonsLeaveReservationUntouched() {
+        for (String code : new String[]{null, "", "UNKNOWN", "NO_SHOW"}) {
+            assertThatThrownBy(() -> service.cancel(USER, ID, code)).isInstanceOf(BusinessException.class)
+                    .satisfies(error -> assertThat(((BusinessException) error).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
+        }
+        verify(reservations, never()).findCancellationTarget(anyLong(), anyLong());
+        verify(reservations, never()).cancelIfAllowed(anyLong(), anyLong(), any(), any(), any());
+        verifyNoInteractions(events);
+    }
+
+    @Test
     void anotherUsersReservationIsHidden() {
         when(reservations.findCancellationTarget(ID, USER)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.cancel(USER, ID)).isInstanceOf(BusinessException.class)
+        assertThatThrownBy(() -> service.cancel(USER, ID, REASON.name())).isInstanceOf(BusinessException.class)
                 .satisfies(error -> assertThat(((BusinessException) error).getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
-        verify(reservations, never()).cancelIfAllowed(anyLong(), anyLong(), any(), any());
+        verify(reservations, never()).cancelIfAllowed(anyLong(), anyLong(), any(), any(), any());
         verifyNoInteractions(events);
     }
 
@@ -80,11 +92,11 @@ class ReservationHistoryServiceTest {
     void afterCheckInWindowOrRepeatedCancelIsRejectedByConditionalUpdate() {
         when(reservations.findCancellationTarget(ID, USER))
                 .thenReturn(Optional.of(new ReservationRepository.CancellationTarget(5, 2, STARTED_AFTER)));
-        when(reservations.cancelIfAllowed(ID, USER, NOW, STARTED_AFTER)).thenReturn(0);
-        assertThatThrownBy(() -> service.cancel(USER, ID)).isInstanceOf(BusinessException.class)
+        when(reservations.cancelIfAllowed(ID, USER, NOW, STARTED_AFTER, REASON)).thenReturn(0);
+        assertThatThrownBy(() -> service.cancel(USER, ID, REASON.name())).isInstanceOf(BusinessException.class)
                 .satisfies(error -> assertThat(((BusinessException) error).getStatus()).isEqualTo(HttpStatus.CONFLICT));
-        assertThatThrownBy(() -> service.cancel(USER, ID)).isInstanceOf(BusinessException.class);
-        verify(reservations, times(2)).cancelIfAllowed(ID, USER, NOW, STARTED_AFTER);
+        assertThatThrownBy(() -> service.cancel(USER, ID, REASON.name())).isInstanceOf(BusinessException.class);
+        verify(reservations, times(2)).cancelIfAllowed(ID, USER, NOW, STARTED_AFTER, REASON);
         verifyNoInteractions(events);
     }
 
@@ -93,9 +105,9 @@ class ReservationHistoryServiceTest {
         when(reservations.isActiveStudent(USER)).thenReturn(false);
         assertThatThrownBy(() -> service.getMyReservations(USER)).isInstanceOf(BusinessException.class)
                 .satisfies(error -> assertThat(((BusinessException) error).getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
-        assertThatThrownBy(() -> service.cancel(USER, ID)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.cancel(USER, ID, REASON.name())).isInstanceOf(BusinessException.class);
         verify(reservations, never()).findHistory(anyLong(), any(), any());
-        verify(reservations, never()).cancelIfAllowed(anyLong(), anyLong(), any(), any());
+        verify(reservations, never()).cancelIfAllowed(anyLong(), anyLong(), any(), any(), any());
     }
 
     /** US-09 AC1: 시작했지만 체크인 제한 시간(15분) 안이면 '체크인 대기'로 보고 취소를 허용한다. */
@@ -103,9 +115,9 @@ class ReservationHistoryServiceTest {
     void checkInWaitingReservationCanBeCancelled() {
         var target = new ReservationRepository.CancellationTarget(5, 2, NOW.minusMinutes(5));
         when(reservations.findCancellationTarget(ID, USER)).thenReturn(Optional.of(target));
-        when(reservations.cancelIfAllowed(ID, USER, NOW, STARTED_AFTER)).thenReturn(1);
-        service.cancel(USER, ID);
-        verify(reservations).cancelIfAllowed(ID, USER, NOW, NOW.minusMinutes(15));
+        when(reservations.cancelIfAllowed(ID, USER, NOW, STARTED_AFTER, REASON)).thenReturn(1);
+        service.cancel(USER, ID, REASON.name());
+        verify(reservations).cancelIfAllowed(ID, USER, NOW, NOW.minusMinutes(15), REASON);
         verify(events).publishEvent(new SeatStatusChangedEvent(5, 2, NOW.toLocalDate()));
     }
 }

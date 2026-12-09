@@ -80,11 +80,12 @@ public class ReservationRepository {
      * The database checks owner, state and the cancel deadline in one update.
      * startedAfter = 지금 - 체크인 제한 시간. 시작 시각이 이보다 뒤면(= 아직 체크인 대기 이전/중이면) 취소한다.
      */
-    public int cancelIfAllowed(long id, long userId, LocalDateTime now, LocalDateTime startedAfter) {
+    public int cancelIfAllowed(long id, long userId, LocalDateTime now, LocalDateTime startedAfter,
+                               StudentCancellationReason reason) {
         return jdbc.update("""
-                UPDATE reservations SET status = 'CANCELLED', cancelled_at = ?, cancelled_by = 'STUDENT'
+                UPDATE reservations SET status = 'CANCELLED', cancelled_at = ?, cancelled_by = 'STUDENT', cancel_reason = ?
                 WHERE reservation_id = ? AND user_id = ? AND status = 'RESERVED' AND start_time > ?
-                """, Timestamp.valueOf(now), id, userId, Timestamp.valueOf(startedAfter));
+                """, Timestamp.valueOf(now), reason.name(), id, userId, Timestamp.valueOf(startedAfter));
     }
 
     /** 해당 층에서 시간대가 겹치는 RESERVED/CHECKED_IN 예약 목록 (US-04). */

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import './AdminDashboard.css';
 import AdminStudents from './AdminStudents';
+import AdminSeatStatistics from './AdminSeatStatistics';
+import AdminUserRoles from './AdminUserRoles';
+import AdminExamPolicy from './AdminExamPolicy';
 import AdminReservationDialog from './AdminReservationDialog';
 import { fetchCurrentSeatStatus, subscribeSeatChanges } from './seatApi';
 
@@ -12,24 +15,33 @@ const SEAT_STATES = {
   RESERVED: { label: '체크인 대기', className: 'is-reserved' },
 };
 
+const PAGES = [
+  { id: 'overview', label: '좌석 현황', Component: SeatOverview },
+  { id: 'students', label: '학생 관리', Component: AdminStudents },
+  { id: 'stats', label: '좌석 사용 통계', Component: AdminSeatStatistics },
+  { id: 'roles', label: '권한 관리', Component: AdminUserRoles },
+  { id: 'exam', label: '시험 기간 정책', Component: AdminExamPolicy },
+];
+
 export default function AdminDashboard({ headerActions }) {
-  const [showStudents, setShowStudents] = useState(false);
+  const [page, setPage] = useState(PAGES[0]);
+  const ActivePage = page.Component;
 
   return (
     <div className="admin-dashboard">
       <header className="admin-dashboard__header">
         <span className="admin-dashboard__brand">도서관 좌석 관리</span>
         <div className="admin-dashboard__actions">
-          <button type="button" className="admin-students__button"
-                  onClick={() => setShowStudents((current) => !current)}>
-            {showStudents ? '대시보드로 돌아가기' : '학생 관리'}
-          </button>
+          <nav className="admin-dashboard__actions" aria-label="관리자 메뉴">
+            {PAGES.map(entry => <button key={entry.id} type="button" className="admin-students__button"
+              aria-pressed={entry.id === page.id} onClick={() => setPage(entry)}>{entry.label}</button>)}
+          </nav>
           {headerActions}
         </div>
       </header>
 
       <main className="admin-dashboard__main">
-        {showStudents ? <AdminStudents /> : <SeatOverview />}
+        <ActivePage />
       </main>
     </div>
   );

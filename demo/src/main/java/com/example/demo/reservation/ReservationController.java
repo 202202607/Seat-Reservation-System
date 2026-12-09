@@ -60,14 +60,18 @@ public class ReservationController {
         return reservationService.getMyReservations(CurrentUser.id(user));
     }
 
+    public record CancelRequest(String cancel_reason) {}
+
     @PatchMapping("/{id}/cancel")
-    public Map<String, String> cancel(@AuthenticationPrincipal Jwt user, @PathVariable long id) {
-        reservationService.cancel(CurrentUser.id(user), id);
+    public Map<String, String> cancel(@AuthenticationPrincipal Jwt user, @PathVariable("id") long id,
+                                      @RequestBody(required = false) CancelRequest request) {
+        reservationService.cancel(CurrentUser.id(user), id, request == null ? null : request.cancel_reason());
         return Map.of("message", "예약이 취소되었습니다.");
     }
 
     @DeleteMapping("/{id}")
-    public Map<String, String> cancelLegacy(@AuthenticationPrincipal Jwt user, @PathVariable long id) {
-        return cancel(user, id);
+    public Map<String, String> cancelLegacy(@AuthenticationPrincipal Jwt user, @PathVariable("id") long id,
+                                            @RequestBody(required = false) CancelRequest request) {
+        return cancel(user, id, request);
     }
 }

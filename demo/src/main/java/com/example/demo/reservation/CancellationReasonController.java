@@ -1,0 +1,13 @@
+package com.example.demo.reservation;
+
+import java.util.List;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+public class CancellationReasonController {
+    @GetMapping("/api/cancellation-reasons")
+    public List<StudentCancellationReason.Option> reasons() {
+        return StudentCancellationReason.options();
+    }
+}

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import './SeatReservation.css';
 import CheckInQrScanner from './CheckInQrScanner';
 import { apiFetch, getAuth } from './auth';
+import { seoulDate } from './libraryDate';
 import { createReservation, fetchSeatStatus, readJson, subscribeSeatChanges } from './seatApi';
 
 const FLOORS = [1, 2, 3];
@@ -23,21 +24,13 @@ const toMinutes = (time) => {
 const toTime = (minutes) =>
   `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 
-const toLocalDate = (date) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-
-const tomorrow = new Date();
-tomorrow.setDate(tomorrow.getDate() + 1);
-const DEFAULT_DATE = toLocalDate(tomorrow);
-const TODAY = toLocalDate(new Date());
-
 // 운영 시간·예약 단위는 서버 정책(policy)에서 받아 선택지를 만든다.
 function buildTimeOptions(policy) {
   if (!policy) return null;
-  const open = toMinutes(policy.open_time);
-  const close = toMinutes(policy.close_time);
   const step = policy.slot_minutes;
-  return Array.from({ length: Math.floor((close - open) / step) + 1 }, (_, index) => toTime(open + index * step));
+  const first = Math.ceil(toMinutes(policy.open_time) / step);
+  const last = Math.floor(toMinutes(policy.close_time) / step);
+  return Array.from({ length: last - first + 1 }, (_, index) => toTime((first + index) * step));
 }
 
 function displayDate(value) {
@@ -257,12 +250,14 @@ export default function SeatReservation({ headerActions }) {
   const auth = getAuth();
   const loggedIn = !!auth;
   const [floor, setFloor] = useState(1);
-  const [date, setDate] = useState(DEFAULT_DATE);
+  const [date, setDate] = useState(() => seoulDate());
   const [startTime, setStartTime] = useState('10:00');
   const [endTime, setEndTime] = useState('12:00');
   const [selectedSeatId, setSelectedSeatId] = useState(null);
   const [seatsWithStatus, setSeatsWithStatus] = useState([]);
-  const [policy, setPolicy] = useState(null);
+  const [seatResponse, setSeatResponse] = useState(null);
+  const policy = seatResponse?.date === date ? seatResponse.policy : null;
+  const bookableDates = seatResponse?.policy.bookable_dates ?? [];
   const [refreshKey, setRefreshKey] = useState(0);
   const [reservationVersion, setReservationVersion] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -331,11 +326,10 @@ export default function SeatReservation({ headerActions }) {
       : maxHours && duration > maxHours * 60
         ? `한 번에 최대 ${maxHours}시간까지 예약할 수 있습니다.`
         : '';
-  const rangeError =
-    policy && date && (date < policy.bookable_from || date > policy.bookable_until)
-      ? `예약은 ${displayDate(policy.bookable_from)} ~ ${displayDate(policy.bookable_until)}(오늘~+${policy.max_advance_days}일)만 가능합니다.`
-      : '';
-  const isInPast = !date || new Date(`${date}T${startTime}:00`).getTime() <= Date.now();
+  const rangeError = policy && !bookableDates.includes(date)
+    ? '선택한 날짜는 현재 예약할 수 없습니다. 예약 가능한 날짜를 선택해 주세요.'
+    : '';
+  const isInPast = !date || new Date(`${date}T${startTime}:00+09:00`).getTime() <= Date.now();
 
   // 조회 조건과 무관한 실시간 구독에서 최신 조건을 읽기 위한 ref
   const viewRef = useRef({ floor, date });
@@ -350,7 +344,8 @@ export default function SeatReservation({ headerActions }) {
     setLoading(true);
     fetchSeatStatus({ floor, date, start: startTime, end: endTime }, controller.signal)
       .then((data) => {
-        setPolicy(data.policy);
+        if (controller.signal.aborted) return;
+        setSeatResponse({ ...data, floor, refreshKey });
         setSeatsWithStatus(data.seats);
         setSelectedSeatId((prev) => {
           if (prev == null) return null;
@@ -359,7 +354,7 @@ export default function SeatReservation({ headerActions }) {
         });
       })
       .catch((error) => {
-        if (error.name !== 'AbortError') {
+        if (!controller.signal.aborted) {
           setSeatsWithStatus([]);
           setNotice(`좌석 조회 실패: ${error.message}`);
         }
@@ -372,23 +367,43 @@ export default function SeatReservation({ headerActions }) {
   useEffect(() => {
     if (!loggedIn) return undefined;
     const refresh = () => setRefreshKey((n) => n + 1);
-    return subscribeSeatChanges((change) => {
+    const unsubscribe = subscribeSeatChanges((change) => {
       const view = viewRef.current;
       if (change.floor === view.floor && change.date === view.date) refresh();
     }, { onReconnect: refresh });
+    const refreshPolicy = () => { if (document.visibilityState === 'visible') refresh(); };
+    const timer = setInterval(refreshPolicy, 60_000);
+    document.addEventListener('visibilitychange', refreshPolicy);
+    return () => {
+      unsubscribe();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshPolicy);
+    };
   }, [loggedIn]);
 
   const counts = Object.fromEntries(
     Object.keys(SEAT_STATES).map((state) => [state, seatsWithStatus.filter((seat) => seat.display_status === state).length])
   );
 
-  const timeOptions = buildTimeOptions(policy);
-  const startOptions = timeOptions ? timeOptions.slice(0, -1) : [startTime];
-  const endOptions = timeOptions ? timeOptions.slice(1) : [endTime];
+  const timeOptions = useMemo(() => buildTimeOptions(policy), [policy]);
+  const startOptions = useMemo(() => timeOptions ? timeOptions.slice(0, -1) : [startTime], [timeOptions, startTime]);
+  const endOptions = useMemo(() => timeOptions
+    ? timeOptions.filter(time => toMinutes(time) > toMinutes(startTime)
+        && toMinutes(time) - toMinutes(startTime) <= policy.max_reservation_hours * 60)
+    : [endTime], [timeOptions, policy, startTime, endTime]);
+
+  useEffect(() => {
+    if (!policy) return;
+    if (startOptions.length && !startOptions.includes(startTime)) setStartTime(startOptions[0]);
+    else if (endOptions.length && !endOptions.includes(endTime)) setEndTime(endOptions[0]);
+  }, [policy, startTime, endTime, startOptions, endOptions]);
 
   const selectedSeat = seatsWithStatus.find((seat) => seat.seat_id === selectedSeatId);
-  const canReserve = loggedIn && !loading && !saving && !!selectedSeat && !!date && !!policy
-    && !timeError && !rangeError && !isInPast && selectedSeat.display_status === 'AVAILABLE';
+  const currentSeatResponse = seatResponse?.date === date && seatResponse.start === startTime
+    && seatResponse.end === endTime && seatResponse.floor === floor && seatResponse.refreshKey === refreshKey;
+  const canReserve = loggedIn && !loading && !saving && !!selectedSeat && currentSeatResponse
+    && !timeError && !rangeError && !isInPast && startOptions.includes(startTime) && endOptions.includes(endTime)
+    && selectedSeat.display_status === 'AVAILABLE';
 
   const updateFilter = (setter, value, resetSeat = false) => {
     setter(value);
@@ -558,20 +573,25 @@ export default function SeatReservation({ headerActions }) {
 
               <div className="library-form-field">
                 <label htmlFor="library-date">이용 날짜</label>
-                <input
-                  id="library-date"
-                  type="date"
-                  min={policy?.bookable_from ?? TODAY}
-                  max={policy?.bookable_until}
-                  value={date}
-                  onChange={(event) => updateFilter(setDate, event.target.value)}
-                />
+                <select id="library-date" value={date} disabled={!loggedIn || !bookableDates.length}
+                  onChange={(event) => updateFilter(setDate, event.target.value, true)}>
+                  {!bookableDates.includes(date) &&
+                    <option value={date} disabled>{displayDate(date)}{policy ? ' · 예약 불가' : ''}</option>}
+                  {bookableDates.map(day => <option key={day} value={day}>{displayDate(day)}</option>)}
+                </select>
               </div>
 
               <div className="library-time-fields">
                 <div className="library-form-field">
                   <label htmlFor="library-start">시작 시간</label>
-                  <select id="library-start" value={startTime} onChange={(event) => updateFilter(setStartTime, event.target.value)}>
+                  <select id="library-start" value={startTime} onChange={(event) => {
+                    const value = event.target.value;
+                    if (policy && (endTime <= value || toMinutes(endTime) - toMinutes(value) > policy.max_reservation_hours * 60)) {
+                      const nextEnd = timeOptions.find(time => time > value);
+                      if (nextEnd) setEndTime(nextEnd);
+                    }
+                    updateFilter(setStartTime, value);
+                  }}>
                     {startOptions.map((time) => <option key={time} value={time}>{time}</option>)}
                   </select>
                 </div>
@@ -603,7 +623,7 @@ export default function SeatReservation({ headerActions }) {
               {notice && <p className="library-notice" role="status">{notice}</p>}
               {policy && (
                 <p className="library-help">
-                  운영 시간 {policy.open_time}~{policy.close_time} · {policy.slot_minutes}분 단위 · 오늘부터 {policy.max_advance_days}일 후까지 예약 가능
+                  운영 시간 {policy.open_time}~{policy.close_time} · {policy.slot_minutes}분 단위 · 선택한 이용일의 예약 한도 오늘부터 +{policy.max_advance_days}일
                 </p>
               )}
             </section>

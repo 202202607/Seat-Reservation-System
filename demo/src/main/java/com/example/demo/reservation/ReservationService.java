@@ -77,13 +77,14 @@ public class ReservationService {
      * AC4: 체크인 완료·취소됨·노쇼(AUTO_CANCELLED)는 거부한다. 학생 취소는 노쇼 카운터를 바꾸지 않는다(AC2).
      */
     @Transactional
-    public void cancel(long userId, long reservationId) {
+    public void cancel(long userId, long reservationId, String reasonCode) {
         requireActiveStudent(userId);
+        StudentCancellationReason reason = StudentCancellationReason.require(reasonCode);
         var target = reservations.findCancellationTarget(reservationId, userId)
                 .orElseThrow(() -> BusinessException.notFound("본인 예약을 찾을 수 없습니다."));
         LocalDateTime now = LocalDateTime.now(clock);
         Duration window = policies.checkInWindow();
-        if (reservations.cancelIfAllowed(reservationId, userId, now, now.minus(window)) != 1) {
+        if (reservations.cancelIfAllowed(reservationId, userId, now, now.minus(window), reason) != 1) {
             throw BusinessException.conflict("이미 취소·체크인되었거나 체크인 제한 시간(시작 후 "
                     + window.toMinutes() + "분)이 지나 취소할 수 없습니다.");
         }

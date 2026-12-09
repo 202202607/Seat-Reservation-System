@@ -1,7 +1,6 @@
 package com.example.demo.seat;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 import com.example.demo.policy.PolicyService;
@@ -48,8 +47,8 @@ class SeatServiceTest {
                 new SeatOccupancy(3, ME, ReservationStatus.RESERVED),
                 new SeatOccupancy(4, OTHER, ReservationStatus.RESERVED),
                 new SeatOccupancy(5, ME, ReservationStatus.CHECKED_IN)));
-        when(policies.getPolicy(any())).thenReturn(
-                new ReservationPolicy(7, 4, LocalTime.of(9, 0), LocalTime.of(22, 0), 30));
+        when(policies.getBookingCalendar(slot.date(), slot.date())).thenReturn(new PolicyService.BookingCalendar(
+                new ReservationPolicy(7, 4, LocalTime.of(9, 0), LocalTime.of(22, 0), 30), List.of("2026-11-17")));
 
         SeatService.SeatStatusResult result = service.getSeatStatus(ME, 1, slot);
 
