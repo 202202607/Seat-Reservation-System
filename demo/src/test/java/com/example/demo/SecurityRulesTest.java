@@ -75,7 +75,7 @@ class SecurityRulesTest {
     /** 경로 규칙만 확인하려고 모든 경로에 200 을 주는 스텁. */
     @RestController
     static class StubController {
-        @RequestMapping({"/api/admin/dashboard", "/api/reservations", "/api/reservations/my",
+        @RequestMapping({"/api/admin/students/1/no-shows", "/api/admin/accounts/1/unlock", "/api/admin/accounts/locked", "/api/admin/dashboard", "/api/reservations", "/api/reservations/my",
                 "/api/reservations/1/cancel", "/api/reservations/1", "/api/seats", "/api/auth/me",
                 "/api/auth/signup", "/api/auth/login", "/api/auth/verify-email"})
         String ok() {
@@ -135,4 +135,13 @@ class SecurityRulesTest {
         mvc.perform(as(post("/api/reservations"), ADMIN)).andExpect(status().isForbidden());
         mvc.perform(as(delete("/api/reservations/1"), ADMIN)).andExpect(status().isForbidden());
     }
+    @Test void newAdminMutationsRejectStudentsAndGuests() throws Exception {
+        mvc.perform(delete("/api/admin/students/1/no-shows")).andExpect(status().isUnauthorized());
+        mvc.perform(as(delete("/api/admin/students/1/no-shows"), STUDENT)).andExpect(status().isForbidden());
+        mvc.perform(as(patch("/api/admin/accounts/1/unlock"), STUDENT)).andExpect(status().isForbidden());
+        mvc.perform(as(get("/api/admin/accounts/locked"), STUDENT)).andExpect(status().isForbidden());
+        mvc.perform(as(delete("/api/admin/students/1/no-shows"), ADMIN)).andExpect(status().isOk());
+        mvc.perform(as(patch("/api/admin/accounts/1/unlock"), ADMIN)).andExpect(status().isOk());
+    }
+
 }

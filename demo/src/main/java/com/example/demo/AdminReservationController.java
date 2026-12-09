@@ -1,6 +1,7 @@
 package com.example.demo;
 
 import com.example.demo.common.TimeConfig;
+import com.example.demo.penalty.NoShowService;
 import com.example.demo.reservation.ReservationRepository;
 import com.example.demo.seat.SeatStatusChangedEvent;
 import java.sql.Timestamp;
@@ -28,9 +29,11 @@ public class AdminReservationController {
     private final ReservationRepository reservations;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final NoShowService penalties;
 
     public AdminReservationController(JdbcTemplate jdbc, ReservationRepository reservations,
-                                      ApplicationEventPublisher events, Clock clock) {
+                                      ApplicationEventPublisher events, Clock clock, NoShowService penalties) {
+        this.penalties = penalties;
         this.jdbc = jdbc;
         this.reservations = reservations;
         this.events = events;
@@ -105,13 +108,7 @@ public class AdminReservationController {
         }
 
         if (request.apply_no_show_penalty()) {
-            int updated = jdbc.update("""
-                    UPDATE APP_MEMBERS SET noshow_count = COALESCE(noshow_count, 0) + 1
-                    WHERE id = ?
-                    """, target.userId());
-            if (updated != 1) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "노쇼 횟수를 갱신하지 못했습니다.");
-            }
+            penalties.recordPenalty(target.userId());
         }
 
         events.publishEvent(new SeatStatusChangedEvent(target.seatId(), target.floor(), target.date()));

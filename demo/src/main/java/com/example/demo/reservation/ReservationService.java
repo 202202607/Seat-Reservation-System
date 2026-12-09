@@ -46,7 +46,8 @@ public class ReservationService {
             throw new BusinessException(HttpStatus.UNAUTHORIZED, "회원 정보를 찾을 수 없습니다. 다시 로그인해 주세요.");
         }
         if (reservations.isReservationRestricted(userId, LocalDateTime.now(clock))) {
-            throw new BusinessException(HttpStatus.FORBIDDEN, "도서관 이용 제한 기간에는 새 좌석을 예약할 수 없습니다.");
+            throw new BusinessException(HttpStatus.FORBIDDEN, "도서관 이용 제한 기간에는 새 좌석을 예약할 수 없습니다. 제한 해제 시각: "
+                    + reservations.restrictionEnd(userId).map(Object::toString).orElse("관리자 확인 필요") + " (한국 시간)");
         }
         if (reservations.existsUserOverlap(userId, slot)) {
             throw BusinessException.conflict("해당 시간대에 이미 예약한 좌석이 있습니다.");

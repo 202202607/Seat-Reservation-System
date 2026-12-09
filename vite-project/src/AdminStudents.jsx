@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { apiFetch } from './auth';
 import { readJson } from './seatApi';
 import './AdminStudents.css';
+import LockedAccounts from './LockedAccounts';
 
 const STUDENTS_URL = '/api/admin/students';
 const dateFormatter = new Intl.DateTimeFormat('ko-KR', {
@@ -86,6 +87,17 @@ export default function AdminStudents() {
     }
   }
 
+  async function resetNoShows(student) {
+    setSaving(true); setActionError(''); setNotice('');
+    try {
+      const response = await apiFetch(`${STUDENTS_URL}/${student.student_id}/no-shows`, { method: 'DELETE' });
+      if (!response.ok) await readJson(response);
+      setRefreshKey((key) => key + 1);
+      setNotice(`${student.studentid} 학생의 노쇼 횟수를 0으로 초기화했습니다. 이용 제한은 별도로 해제해 주세요.`);
+    } catch (error) { setActionError(error.message); }
+    finally { setSaving(false); }
+  }
+
   return (
     <section aria-labelledby="admin-students-title">
       <div className="admin-dashboard__intro">
@@ -116,10 +128,10 @@ export default function AdminStudents() {
         )}
         {actionError && (
           <p className="admin-dashboard__notice admin-dashboard__notice--error" role="alert">
-            이용 제한을 변경하지 못했습니다. {actionError}
+            작업을 완료하지 못했습니다. {actionError}
           </p>
         )}
-        {selectedStudent && (
+        {selectedStudent && !selectedStudent.resetNoShows && (
           <form className="admin-students__fields admin-students__restriction"
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -138,6 +150,15 @@ export default function AdminStudents() {
           </form>
         )}
 
+        {selectedStudent?.resetNoShows && (
+          <div role="alertdialog" aria-label="노쇼 횟수 초기화 확인" className="admin-students__restriction">
+            <p>{selectedStudent.studentid} 학생의 노쇼 횟수를 0으로 초기화할까요? 예약 기록과 이용 제한은 유지됩니다.</p>
+            <button type="button" disabled={saving} onClick={() => {
+              const student = selectedStudent; setSelectedStudent(null); resetNoShows(student);
+            }}>초기화</button>
+            <button type="button" disabled={saving} onClick={() => setSelectedStudent(null)}>취소</button>
+          </div>
+        )}
         {!students && !loadError && <p role="status">학생 목록을 불러오는 중입니다.</p>}
         {students && (
           <>
@@ -151,6 +172,7 @@ export default function AdminStudents() {
                       <th scope="col">이름</th>
                       <th scope="col">사용 중인 좌석</th>
                       <th scope="col">이용 제한</th>
+                      <th scope="col">노쇼 횟수</th>
                       <th scope="col">관리</th>
                     </tr>
                   </thead>
@@ -163,7 +185,10 @@ export default function AdminStudents() {
                         <td>{student.restricted
                           ? `${dateFormatter.format(new Date(student.restricted_until))}까지`
                           : '이용 가능'}</td>
+                        <td>{student.noshow_count ?? 0}회</td>
                         <td>
+                          <button type="button" className="admin-students__button" disabled={saving || !student.noshow_count}
+                                  onClick={() => setSelectedStudent({ ...student, resetNoShows: true })}>노쇼 초기화</button>
                           {student.restricted ? (
                             <button type="button" className="admin-students__button" disabled={saving}
                                     aria-label={`${student.studentid} 학생 제한 해제`}
@@ -183,6 +208,7 @@ export default function AdminStudents() {
           </>
         )}
       </div>
+      <LockedAccounts />
     </section>
   );
 }
