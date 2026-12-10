@@ -1,11 +1,7 @@
-/* 독립 페이지로도 보이도록 Vite 기본 스타일을 재설정합니다. */
-* { box-sizing: border-box; }
-body { margin: 0; display: block; min-width: 320px; }
-#root { width: 100%; max-width: none; min-height: 100vh; margin: 0; padding: 0; text-align: left; }
-
 .library-booking-header {
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
   width: 100%;
   gap: 16px;
@@ -35,9 +31,9 @@ body { margin: 0; display: block; min-width: 320px; }
   outline-offset: 2px;
 }
 .library-header {
-  height: 82px; padding: 0 max(28px, calc((100vw - 1180px) / 2));
+  min-height: 82px; padding: 12px max(28px, calc((100% - 1180px) / 2));
   background: #fff; border-bottom: 1px solid var(--line);
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px;
 }
 .library-brand { display: flex; align-items: center; gap: 12px; }
 .library-brand-mark {
@@ -55,6 +51,7 @@ body { margin: 0; display: block; min-width: 320px; }
 .library-intro p:not(.library-eyebrow) { color: var(--muted); font-size: 14px; margin: 0; }
 .library-policy { color: #507294; background: #e9f0fa; padding: 11px 16px; border-radius: 12px; font-size: 13px; white-space: nowrap; }
 .library-policy strong { color: #234979; }
+.library-main > .library-notice { margin: 0 0 16px; }
 .library-layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(315px, 1fr); gap: 21px; align-items: start; }
 .library-card { background: #fff; border: 1px solid #e7ecf2; border-radius: 20px; box-shadow: 0 10px 35px rgba(26, 45, 71, .045); }
 .library-seat-panel { padding: 30px; }
@@ -134,10 +131,9 @@ body { margin: 0; display: block; min-width: 320px; }
 
 @media (max-width: 900px) {
   .library-layout { grid-template-columns: minmax(0, 1fr); }
-  .library-sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 }
 @media (max-width: 650px) {
-  .library-header { padding: 0 18px; height: 71px; }
+  .library-header { min-height: 71px; padding: 12px 18px; }
   .library-brand-title { font-size: 15px; }
   .library-brand-caption { font-size: 8px; }
   .library-brand-mark { width: 36px; height: 36px; }
@@ -146,35 +142,58 @@ body { margin: 0; display: block; min-width: 320px; }
   .library-intro { align-items: flex-start; flex-direction: column; gap: 12px; }
   .library-intro h1 { font-size: 25px; }
   .library-seat-panel, .library-booking-panel, .library-my-panel { padding: 19px; }
-  .library-sidebar { grid-template-columns: minmax(0, 1fr); }
   .library-seat-grid { gap: 7px; }
-  .library-seat { height: 76px; border-radius: 10px; }
+  .library-seat { height: 76px; padding-inline: 2px; border-radius: 10px; }
   .library-seat strong { font-size: 16px; }
   .library-seat small { font-size: 9px; }
   .library-room { padding: 23px 10px 18px; }
-  .library-floor-tab { padding: 9px 19px; }
+  .library-floor-tab { padding: 9px 14px; }
+  .library-floor-tabs { flex-wrap: wrap; }
+  .library-booking-header { gap: 8px; }
+  .library-policy { white-space: normal; }
   .library-legend { gap: 12px; }
   .library-seat-stats span { font-size: 11px; }
 }
 
-.library-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-}
-
 .library-header-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  justify-content: flex-end;
+  gap: 8px;
   margin-left: auto;
 }
 
-.auth-nav {
+dialog.library-booking-panel {
+  max-height: calc(100% - 32px);
+  margin: auto;
+  overflow: auto;
+  color: var(--ink);
+  box-shadow: 0 12px 32px rgb(23 43 68 / 18%);
+}
+
+dialog.library-booking-panel::backdrop {
+  background: rgb(17 33 52 / 48%);
+}
+
+dialog.library-booking-panel h2 {
+  margin-bottom: 10px;
+  font-size: 21px;
+}
+
+dialog.library-booking-panel p {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+dialog.library-booking-panel form {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-  padding: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+dialog.library-booking-panel .library-primary-button {
+  flex-basis: 100%;
 }

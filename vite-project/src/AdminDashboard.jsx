@@ -30,7 +30,13 @@ export default function AdminDashboard({ headerActions }) {
   return (
     <div className="admin-dashboard">
       <header className="admin-dashboard__header">
-        <span className="admin-dashboard__brand">도서관 좌석 관리</span>
+        <div className="library-brand">
+          <div className="library-brand-mark" aria-hidden="true">▦</div>
+          <div>
+            <div className="library-brand-title">도서관 좌석 예약</div>
+            <div className="library-brand-caption">LIBRARY SEAT RESERVATION</div>
+          </div>
+        </div>
         <div className="admin-dashboard__actions">
           <nav className="admin-dashboard__actions" aria-label="관리자 메뉴">
             {PAGES.map(entry => <button key={entry.id} type="button" className="admin-students__button"

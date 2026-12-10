@@ -52,8 +52,12 @@ export default function AdminSeatStatistics() {
     }
   }
 
-  return <section className="admin-feature">
-    <h1>좌석 사용 통계</h1>
+  return (
+    <>
+    <div className="admin-dashboard__intro">
+      <h1>좌석 사용 통계</h1>
+    </div>
+    <section className="admin-feature">
     <form className="admin-feature__fields" onSubmit={search}>
       <label>조회 시작일<input type="date" value={from} onChange={e => setFrom(e.target.value)} required /></label>
       <label>조회 종료일<input type="date" min={from} value={to} onChange={e => setTo(e.target.value)} required /></label>
@@ -82,5 +86,5 @@ export default function AdminSeatStatistics() {
         </MeasureTable>
       </details>)}
     </>}
-  </section>;
+  </section></>);
 }

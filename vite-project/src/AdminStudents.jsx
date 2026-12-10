@@ -195,10 +195,10 @@ function StudentList() {
       {selectedStudent?.resetNoShows && (
         <div role="alertdialog" aria-label="노쇼 횟수 초기화 확인" className="admin-students__restriction">
           <p>{selectedStudent.studentid} 학생의 노쇼 횟수를 0으로 초기화할까요? 예약 기록과 이용 제한은 유지됩니다.</p>
-          <button type="button" disabled={saving} onClick={() => {
+          <button type="button" className="admin-students__button" disabled={saving} onClick={() => {
             const student = selectedStudent; setSelectedStudent(null); resetNoShows(student);
           }}>초기화</button>
-          <button type="button" disabled={saving} onClick={() => setSelectedStudent(null)}>취소</button>
+          <button type="button" className="admin-students__button" disabled={saving} onClick={() => setSelectedStudent(null)}>취소</button>
         </div>
       )}
       {!students && !loadError && <p role="status">학생 목록을 불러오는 중입니다.</p>}

@@ -441,13 +441,12 @@ export default function SeatReservation({ headerActions }) {
         </div>
 
         <div className="library-header-actions">
-          <span className="library-demo-chip">프론트엔드 데모</span>
+          {headerActions}
           {loggedIn && (
             <button type="button" className="library-floor-tab" aria-haspopup="dialog" onClick={openScanner}>
               QR 스캔
             </button>
           )}
-          {headerActions}
         </div>
       </header>
 

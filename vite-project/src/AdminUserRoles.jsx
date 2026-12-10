@@ -51,8 +51,12 @@ export default function AdminUserRoles() {
     }
   }
 
-  return <section className="admin-feature">
-    <h1>관리자 권한 관리</h1>
+  return ( 
+    <>
+    <div className="admin-dashboard__intro">
+      <h1>관리자 권한 관리</h1>
+    </div>
+    <section className="admin-feature">
     <button type="button" className="admin-students__button" disabled={pending || loading}
       onClick={() => setAttempt(value => value + 1)}>사용자 다시 조회</button>
     {notice && <p role="status">{notice}</p>}
@@ -75,5 +79,7 @@ export default function AdminUserRoles() {
         })}</tbody>
       </table>
     </div>}
-  </section>;
+  </section>
+  </>
+  );
 }

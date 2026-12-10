@@ -49,7 +49,7 @@ export default function App() {
     <nav className="auth-nav" aria-label="회원 메뉴">
       {session ? (
         <>
-          <span>{session.user.name} ({session.user.studentid}){isAdmin ? ' · 관리자' : ''}</span>
+          <span className="auth-user-label">{session.user.name}님</span>
           {!isAdmin && (
             <button type="button" onClick={() => setPage(value => value === 'history' ? 'seats' : 'history')}>
               {page === 'history' ? '좌석 예약' : '내 예약 이력'}

@@ -52,8 +52,8 @@ export default function LockedAccounts() {
         <button type="button" className="admin-students__button" disabled={saving}
           onClick={() => setRevision((r) => r + 1)}>다시 조회</button>
       </div>
-      {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
+      {error && <p className="admin-dashboard__notice--error" role="alert">{error}</p>}
+      {notice && <p className="admin-dashboard__notice" role="status">{notice}</p>}
       {!accounts && !error && <p role="status">잠긴 계정을 불러오는 중입니다.</p>}
       {accounts?.length === 0 && <p>잠긴 계정이 없습니다.</p>}
       {accounts?.length > 0 && (
